@@ -30,13 +30,13 @@
 | Appareil | Rôle | Comment |
 |---|---|---|
 | **Mac** | Contrôlé et contrôleur | Télécharge **Relais Distant Agent** (pour être contrôlé) et **Relais Distant** (pour contrôler) depuis les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest). |
+| **PC Windows** | Contrôlé *(bêta)* et contrôleur | **Relais-Distant-Agent-Setup.exe** pour être contrôlé (installateur avec désinstallateur complet), `Relais-Distant_x64-setup.exe` ou `.msi` pour contrôler, dans les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest). |
 | **iPhone, iPad** | Contrôleur | App Store (en cours de validation par Apple) ou TestFlight. |
-| **PC Windows** | Contrôleur | `Relais-Distant_x64-setup.exe` ou `.msi` dans les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest). |
 | **PC Linux** | Contrôleur | `.AppImage` ou `.deb` dans les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest). |
 | **Android** | Contrôleur | `.apk` dans les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest). |
 | **N'importe quel navigateur** | Contrôleur | [relais-distant.relais-distant-worker.workers.dev](https://relais-distant.relais-distant-worker.workers.dev) |
 
-Pour l'instant, seul le **Mac** peut être contrôlé. Les agents Windows, Linux et Android sont prévus. L'iPhone et l'iPad ne pourront jamais être contrôlés : Apple ne le permet pas aux apps.
+Le Mac est contrôlable depuis longtemps. L'agent Windows est **récent (bêta)** : capture d'écran et injection clavier/souris fonctionnent, mais il a reçu moins d'usage réel que l'agent Mac — dis-le si tu rencontres un problème. Les agents Linux et Android sont encore prévus. L'iPhone et l'iPad ne pourront jamais être contrôlés : Apple ne le permet pas aux apps.
 
 ### Premier lancement sur Mac
 
@@ -58,7 +58,7 @@ Le guide complet est dans le [mode d'emploi](docs/MODE-EMPLOI.md).
 
 | Dossier | Contenu |
 |---|---|
-| `host/` | Agent macOS en Rust : capture ScreenCaptureKit, encodage VideoToolbox, WebRTC, souris et clavier (CGEvent), menu de la barre des menus |
+| `host/` | Agent en Rust (icône dans la zone système) : macOS (ScreenCaptureKit, VideoToolbox, CGEvent) et Windows *(bêta)* (Desktop Duplication, encodeur H.264 logiciel, SendInput) |
 | `app/` | App cliente Tauri 2 (iPhone, iPad, Mac, Windows, Linux, Android) |
 | `web/` | Interface partagée : version web, page téléphone, session à distance, gestes tactiles |
 | `relay-worker/` | Relais sur Cloudflare Workers : comptes, appareils, codes à usage unique, signalisation |

@@ -33,6 +33,7 @@ codesign --force --deep --options runtime --sign "${SIGN_ID:--}" "$APP"
 echo "Signé avec : ${SIGN_ID:-ad hoc}"
 # Installation à un emplacement fixe (les autorisations macOS sont liées à l'app installée).
 if [ "${INSTALL:-1}" = 1 ] && [ -w /Applications ]; then
+  launchctl bootout "gui/$(id -u)/com.relaisdistant.host" 2>/dev/null || true
   pkill -f "Relais Distant Agent.app/Contents/MacOS" 2>/dev/null || true
   rm -rf "/Applications/Relais Distant Agent.app"
   mv "$APP" /Applications/

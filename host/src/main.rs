@@ -1,19 +1,23 @@
 //! Relais Distant Agent : rend ce Mac contrôlable depuis tes autres appareils (barre des menus).
 //! Capture ScreenCaptureKit, H.264 matériel et WebRTC, en Rust natif.
 
-mod capture;
 mod config;
-mod ffi;
-mod input;
+mod input_msg;
+#[cfg(target_os = "macos")]
+mod mac;
+mod platform;
 mod session;
 mod signaling;
 mod ui;
+#[cfg(windows)]
+mod win;
 
 use config::Config;
 use signaling::{Command, Shared, UiEvent};
 use std::sync::{Arc, Mutex};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(target_os = "macos")]
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -39,15 +43,26 @@ struct Items {
 }
 
 fn main() {
+    let Some(_lock) = config::single_instance(&config::dir()) else {
+        eprintln!("Relais Distant Agent tourne déjà.");
+        return;
+    };
     let cfg = Config::load();
+    // Réécrit à chaque lancement (chemin à jour). Seulement pour l'app installée, pas un binaire de développement.
+    if cfg.launch_at_login && platform::installed() {
+        platform::set_launch_at_login(true);
+    }
     if cfg.keep_awake {
-        ui::keep_awake();
+        platform::keep_awake();
     }
 
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let shared = Arc::new(Shared { cfg: Mutex::new(cfg), cmd: cmd_tx });
 
+    #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    // Pas d'icône dans le Dock ni le sélecteur d'apps : seulement la barre des menus (macOS uniquement).
+    #[cfg(target_os = "macos")]
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
     let proxy = Mutex::new(event_loop.create_proxy());
     let menu_proxy = Mutex::new(event_loop.create_proxy());
@@ -100,18 +115,19 @@ fn main() {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 let (menu, it) = build_menu();
-                tray = TrayIconBuilder::new()
-                    .with_menu(Box::new(menu))
-                    .with_icon_templated(ui::tray_icon())
-                    .with_tooltip("Relais Distant Agent")
-                    .build()
-                    .ok();
+                let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Relais Distant Agent");
+                // Icône « template » (s'adapte au mode clair/sombre de la barre des menus) : macOS seulement.
+                #[cfg(target_os = "macos")]
+                let builder = builder.with_icon_templated(ui::tray_icon());
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.with_icon(ui::tray_icon());
+                tray = builder.build().ok();
                 set_account(&it, shared.cfg.lock().unwrap().username.clone().filter(|_| logged_in));
                 items = Some(it);
                 // Demande les autorisations dès le lancement, pas au moment d'une connexion.
-                ui::check_permissions(true);
+                platform::check_permissions(true);
                 if !logged_in {
-                    ui::notify("Relais Distant", "Connecte ce Mac à ton compte : icône de la barre des menus, puis Se connecter avec un code.");
+                    platform::notify("Relais Distant", &format!("Connecte ce {} à ton compte : icône de la barre des menus, puis Se connecter avec un code.", platform::DEVICE_WORD));
                 }
             }
             Event::UserEvent(UserEvent::Ui(ev)) => {
@@ -136,7 +152,7 @@ fn main() {
                         it.session.set_text("Aucune session");
                         it.kick.set_enabled(false);
                     }
-                    UiEvent::Notify(title, body) => ui::notify(&title, &body),
+                    UiEvent::Notify(title, body) => platform::notify(&title, &body),
                     UiEvent::ShowLink(link, code) => {
                         let name = shared.cfg.lock().unwrap().name.clone();
                         ui::show_qr(&link, &code, &name);
@@ -165,7 +181,7 @@ fn main() {
                     let s = shared.clone();
                     let cur = s.cfg.lock().unwrap().name.clone();
                     std::thread::spawn(move || {
-                        if let Some(n) = ui::ask("Nom de ce Mac dans « Mes appareils » :", &cur, false) {
+                        if let Some(n) = platform::ask(&format!("Nom de ce {} dans « Mes appareils » :", platform::DEVICE_WORD), &cur, false) {
                             let n: String = n.trim().chars().take(40).collect();
                             if n.is_empty() {
                                 return;
@@ -181,7 +197,7 @@ fn main() {
                     let s = shared.clone();
                     let cur = s.cfg.lock().unwrap().server.clone();
                     std::thread::spawn(move || {
-                        if let Some(url) = ui::ask("Adresse du serveur relais (wss://…) :", &cur, false) {
+                        if let Some(url) = platform::ask("Adresse du serveur relais (wss://…) :", &cur, false) {
                             let url = url.trim().trim_end_matches('/').to_string();
                             if url.starts_with("wss://") || url.starts_with("ws://") {
                                 let mut c = s.cfg.lock().unwrap();
@@ -190,14 +206,18 @@ fn main() {
                                 drop(c);
                                 let _ = s.cmd.send(Command::Reconnect);
                             } else {
-                                ui::notify("Adresse invalide", "Elle doit commencer par wss:// (ou ws:// en local).");
+                                platform::notify("Adresse invalide", "Elle doit commencer par wss:// (ou ws:// en local).");
                             }
                         }
                     });
                 } else if id == it.startup.id() {
-                    ui::set_launch_at_login(it.startup.is_checked());
+                    let on = it.startup.is_checked();
+                    platform::set_launch_at_login(on);
+                    let mut c = shared.cfg.lock().unwrap();
+                    c.launch_at_login = on;
+                    let _ = c.save();
                 } else if id == it.perms.id() {
-                    ui::check_permissions(true);
+                    platform::check_permissions(true);
                 } else if id == it.quit.id() {
                     let _ = shared.cmd.send(Command::Kick);
                     *flow = ControlFlow::Exit;
@@ -212,16 +232,16 @@ fn main() {
 fn ask_credentials(shared: Arc<Shared>, register: bool) {
     std::thread::spawn(move || {
         let title = if register { "Choisis un nom d'utilisateur pour ton compte :" } else { "Nom d'utilisateur de ton compte Relais Distant :" };
-        let Some(user) = ui::ask(title, "", false) else { return };
+        let Some(user) = platform::ask(title, "", false) else { return };
         let user = user.trim().to_lowercase();
         if !config::valid_username(&user) {
-            ui::notify("Nom invalide", "3 à 32 caractères : minuscules, chiffres, point, tiret.");
+            platform::notify("Nom invalide", "3 à 32 caractères : minuscules, chiffres, point, tiret.");
             return;
         }
         let prompt = if register { "Choisis un mot de passe (8 caractères minimum) :" } else { "Mot de passe :" };
-        let Some(password) = ui::ask(prompt, "", true) else { return };
+        let Some(password) = platform::ask(prompt, "", true) else { return };
         if password.chars().count() < 8 {
-            ui::notify("Mot de passe", "8 caractères minimum.");
+            platform::notify("Mot de passe", "8 caractères minimum.");
             return;
         }
         let _ = shared.cmd.send(Command::Login { username: user, password, register });
@@ -255,9 +275,9 @@ fn build_menu() -> (Menu, Items) {
         login: MenuItem::new("Se connecter avec mon identifiant…", true, None),
         login_qr: MenuItem::new("Se connecter avec un code…", true, None),
         register: MenuItem::new("Créer un compte…", true, None),
-        rename: MenuItem::new("Nom de ce Mac…", true, None),
+        rename: MenuItem::new(format!("Nom de ce {}…", platform::DEVICE_WORD), true, None),
         server: MenuItem::new("Serveur relais…", true, None),
-        startup: CheckMenuItem::new("Lancer à l'ouverture de session", true, ui::launch_at_login_enabled(), None),
+        startup: CheckMenuItem::new("Lancer à l'ouverture de session", true, platform::launch_at_login_enabled(), None),
         perms: MenuItem::new("Vérifier les autorisations…", true, None),
         quit: MenuItem::new("Quitter", true, None),
     };

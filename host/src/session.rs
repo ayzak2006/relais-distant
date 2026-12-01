@@ -1,7 +1,7 @@
 //! Une session de contrôle : WebRTC (vidéo H.264 + canal de commandes) avec la visionneuse.
 
-use crate::capture::{Capture, CaptureParams, ScreenGeometry};
-use crate::input::{InputMsg, Injector};
+use crate::input_msg::InputMsg;
+use crate::platform::{Capture, CaptureParams, Injector, ScreenGeometry};
 use anyhow::{anyhow, Result};
 use bytes::Bytes;
 use rtc::interceptor::Registry;
@@ -146,7 +146,7 @@ pub async fn run(
         MediaStreamTrack::new(
             "ecran".into(),
             "video".into(),
-            "Écran du Mac".into(),
+            format!("Écran du {}", crate::platform::DEVICE_WORD),
             RtpCodecKind::Video,
             vec![RTCRtpEncodingParameters {
                 rtp_coding_parameters: RTCRtpCodingParameters { ssrc: Some(rand::random::<u32>()), ..Default::default() },

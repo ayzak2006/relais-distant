@@ -1,38 +1,8 @@
 //! Injection souris/clavier via CGEvent (nécessite l'autorisation « Accessibilité »).
 
-use crate::ffi::*;
-use serde::Deserialize;
+use super::ffi::*;
+use crate::input_msg::InputMsg;
 use std::time::{Duration, Instant};
-
-/// Message envoyé par la visionneuse sur le canal de données.
-#[derive(Deserialize, Debug)]
-#[serde(tag = "k")]
-pub enum InputMsg {
-    /// Déplacement (coordonnées normalisées 0..1).
-    #[serde(rename = "m")]
-    Move { x: f64, y: f64 },
-    #[serde(rename = "d")]
-    Down { b: u8, x: f64, y: f64 },
-    #[serde(rename = "u")]
-    Up { b: u8, x: f64, y: f64 },
-    /// Molette, en pixels.
-    #[serde(rename = "w")]
-    Wheel { dx: f64, dy: f64 },
-    /// Touche physique (KeyboardEvent.code).
-    #[serde(rename = "kd")]
-    KeyDown { c: String },
-    #[serde(rename = "ku")]
-    KeyUp { c: String },
-    /// Texte déjà composé (indépendant de la disposition du clavier du PC).
-    #[serde(rename = "t")]
-    Text { s: String },
-    /// Demande d'image clé (gérée par la session).
-    #[serde(rename = "kf")]
-    KeyFrame,
-    /// Relâche tout (perte de focus côté PC).
-    #[serde(rename = "r")]
-    Release,
-}
 
 const SHIFT: u64 = 0x20000;
 const CONTROL: u64 = 0x40000;

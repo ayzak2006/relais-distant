@@ -1,8 +1,8 @@
 //! Capture d'écran (ScreenCaptureKit, zéro copie en YUV 4:2:0) + encodage H.264
 //! matériel VideoToolbox en mode faible latence. Sortie : unités Annex-B prêtes pour WebRTC.
 
-use crate::ffi::*;
-use crate::ffi::CMTime as VtTime;
+use super::ffi::*;
+use super::ffi::CMTime as VtTime;
 use anyhow::{anyhow, Result};
 use bytes::Bytes;
 use screencapturekit::prelude::*;

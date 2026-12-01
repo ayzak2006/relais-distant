@@ -1,14 +1,21 @@
 //! Connexion permanente au relais : compte, présence de l'appareil, sessions entrantes.
 
-use crate::capture::CaptureParams;
 use crate::config::{random_b64, Config};
+use crate::platform::CaptureParams;
 use crate::session::{self, IceServer};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
+
+const PING_EVERY: Duration = Duration::from_secs(25);
+
+/// Plus rien reçu depuis deux pings et demi. Horloge murale : elle avance aussi pendant la veille.
+fn stale(last_rx: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(last_rx).is_ok_and(|d| d > PING_EVERY * 5 / 2)
+}
 
 /// État partagé entre l'interface (barre des menus) et le moteur.
 pub struct Shared {
@@ -52,8 +59,8 @@ pub async fn run(shared: Arc<Shared>, mut cmd_rx: mpsc::UnboundedReceiver<Comman
     loop {
         let server = shared.cfg.lock().unwrap().server.clone();
         let url = format!("{}/ws", server.trim_end_matches('/'));
-        match tokio_tungstenite::connect_async(&url).await {
-            Ok((ws, _)) => {
+        match tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(&url)).await {
+            Ok(Ok((ws, _))) => {
                 backoff = 1;
                 let (mut sink, mut stream) = ws.split();
                 let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
@@ -67,14 +74,19 @@ pub async fn run(shared: Arc<Shared>, mut cmd_rx: mpsc::UnboundedReceiver<Comman
                 let mut core = Core { shared: shared.clone(), out: out_tx.clone(), ice: vec![], active: None, ui: ui.clone() };
                 core.hello();
                 let (done_tx, mut done_rx) = mpsc::unbounded_channel::<String>();
-                let mut ping = tokio::time::interval(Duration::from_secs(25));
+                let mut ping = tokio::time::interval(PING_EVERY);
+                // Après une veille ou un changement de réseau, la connexion peut être morte sans erreur :
+                // le relais répond à chaque ping, son silence impose de se reconnecter.
+                let mut last_rx = SystemTime::now();
+                let mut check = tokio::time::interval(Duration::from_secs(5));
                 let reconnect = loop {
                     tokio::select! {
                         msg = stream.next() => match msg {
                             Some(Ok(Message::Text(t))) => {
+                                last_rx = SystemTime::now();
                                 if let Ok(v) = serde_json::from_str::<Value>(&t) { core.handle(v, &done_tx); }
                             }
-                            Some(Ok(_)) => {}
+                            Some(Ok(_)) => last_rx = SystemTime::now(),
                             _ => break false,
                         },
                         Some(cmd) = cmd_rx.recv() => match cmd {
@@ -83,11 +95,11 @@ pub async fn run(shared: Arc<Shared>, mut cmd_rx: mpsc::UnboundedReceiver<Comman
                             Command::Login { username, password, register } => {
                                 let name = core.shared.cfg.lock().unwrap().name.clone();
                                 core.send(json!({ "t": if register { "register" } else { "login" }, "host": true,
-                                    "username": username, "password": password, "label": name, "kind": "mac" }));
+                                    "username": username, "password": password, "label": name, "kind": crate::platform::DEVICE_KIND }));
                             }
                             Command::LinkStart => {
                                 let name = core.shared.cfg.lock().unwrap().name.clone();
-                                core.send(json!({ "t": "guest-hello", "mode": "host", "label": name, "kind": "mac" }));
+                                core.send(json!({ "t": "guest-hello", "mode": "host", "label": name, "kind": crate::platform::DEVICE_KIND }));
                             }
                             Command::Logout => {
                                 core.end_active();
@@ -103,6 +115,7 @@ pub async fn run(shared: Arc<Shared>, mut cmd_rx: mpsc::UnboundedReceiver<Comman
                             }
                         }
                         _ = ping.tick() => { let _ = out_tx.send("ping".to_string()); }
+                        _ = check.tick() => if stale(last_rx, SystemTime::now()) { break false }
                     }
                 };
                 core.end_active();
@@ -112,7 +125,7 @@ pub async fn run(shared: Arc<Shared>, mut cmd_rx: mpsc::UnboundedReceiver<Comman
                     continue;
                 }
             }
-            Err(_) => ui(UiEvent::Online(false)),
+            _ => ui(UiEvent::Online(false)),
         }
         let wait = tokio::time::sleep(Duration::from_secs(backoff));
         tokio::pin!(wait);
@@ -152,7 +165,7 @@ impl Core {
     fn hello(&self) {
         let c = self.shared.cfg.lock().unwrap();
         match &c.token {
-            Some(token) => self.send(json!({ "t": "host-hello", "token": token, "deviceId": c.device_id, "name": c.name, "kind": "mac" })),
+            Some(token) => self.send(json!({ "t": "host-hello", "token": token, "deviceId": c.device_id, "name": c.name, "kind": crate::platform::DEVICE_KIND })),
             None => (self.ui)(UiEvent::Account(None)),
         }
     }
@@ -234,7 +247,7 @@ impl Core {
                     return self.send(json!({ "t": "refuse", "sid": sid, "reason": "busy" }));
                 }
                 // Sans l'autorisation d'enregistrer l'écran, la capture échouerait : on le dit clairement.
-                if !unsafe { crate::ffi::CGPreflightScreenCaptureAccess() } {
+                if !crate::platform::screen_access_available() {
                     self.send(json!({ "t": "refuse", "sid": sid, "reason": "no-permission" }));
                     (self.ui)(UiEvent::Notify(
                         "Autorisation nécessaire".into(),
@@ -242,6 +255,7 @@ impl Core {
                     ));
                     return;
                 }
+                crate::platform::wake_display();
                 let label = v["from"]["label"].as_str().unwrap_or("Appareil").to_string();
                 let guest = v["from"]["guest"].as_bool().unwrap_or(false);
                 self.send(json!({ "t": "accept", "sid": sid }));
@@ -279,5 +293,19 @@ impl Core {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relais_silencieux() {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+        assert!(!stale(t, t + Duration::from_secs(60)));
+        assert!(stale(t, t + Duration::from_secs(63)));
+        // Horloge reculée : pas de reconnexion intempestive.
+        assert!(!stale(t, t - Duration::from_secs(5)));
     }
 }
