@@ -28,6 +28,9 @@ pub struct Config {
     pub bitrate: i32,
     #[serde(default = "d_true")]
     pub keep_awake: bool,
+    /// Lancement automatique à l'ouverture de session (activé par défaut).
+    #[serde(default = "d_true")]
+    pub launch_at_login: bool,
 }
 fn d_width() -> u32 { 1920 }
 fn d_fps() -> u32 { 60 }
@@ -40,11 +43,19 @@ pub fn random_b64(n: usize) -> String {
     B64.encode(b)
 }
 
-fn dir() -> PathBuf {
+#[cfg(target_os = "macos")]
+pub fn dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     PathBuf::from(home).join("Library/Application Support/RelaisDistant")
 }
 
+#[cfg(windows)]
+pub fn dir() -> PathBuf {
+    let appdata = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+    PathBuf::from(appdata).join("RelaisDistant")
+}
+
+#[cfg(target_os = "macos")]
 fn computer_name() -> String {
     std::process::Command::new("scutil")
         .args(["--get", "ComputerName"])
@@ -54,6 +65,11 @@ fn computer_name() -> String {
         .map(|s| s.trim().chars().take(40).collect::<String>())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Mon Mac".into())
+}
+
+#[cfg(windows)]
+fn computer_name() -> String {
+    std::env::var("COMPUTERNAME").ok().map(|s| s.trim().chars().take(40).collect::<String>()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Mon PC".into())
 }
 
 impl Config {
@@ -77,6 +93,7 @@ impl Config {
             fps: d_fps(),
             bitrate: d_bitrate(),
             keep_awake: true,
+            launch_at_login: true,
         };
         let _ = c.save();
         c
@@ -93,6 +110,15 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Verrou d'instance unique : deux agents se prendraient la place l'un de l'autre sur le relais.
+/// Le verrou est tenu tant que le fichier renvoyé reste ouvert. `None` si un agent tourne déjà.
+pub fn single_instance(dir: &std::path::Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(dir).ok()?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("agent.lock")).ok()?;
+    f.try_lock().ok()?;
+    Some(f)
 }
 
 /// Nom d'utilisateur valide : minuscules, chiffres, point, tiret, souligné (3 à 32).
@@ -114,6 +140,23 @@ mod tests {
         assert!(!valid_username("ab"));
         assert!(!valid_username("Aymen"));
         assert!(!valid_username("-aymen"));
+    }
+
+    #[test]
+    fn une_seule_instance() {
+        let d = std::env::temp_dir().join(format!("relais-verrou-{}", random_b64(8)));
+        let premier = single_instance(&d);
+        assert!(premier.is_some());
+        assert!(single_instance(&d).is_none());
+        drop(premier);
+        assert!(single_instance(&d).is_some());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn ancienne_configuration_lancee_a_l_ouverture() {
+        let c: Config = serde_json::from_str(r#"{"server":"wss://x","device_id":"a","name":"m"}"#).unwrap();
+        assert!(c.launch_at_login);
     }
 
     #[test]

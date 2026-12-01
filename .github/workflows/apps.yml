@@ -1,5 +1,6 @@
 # Compile et publie Relais Distant à chaque version (tag v*) :
-# app Windows (.exe, .msi), Linux (.AppImage, .deb), macOS (.dmg), Android (.apk) et agent Mac (.zip).
+# app Windows (.exe, .msi), Linux (.AppImage, .deb), macOS (.dmg), Android (.apk),
+# agent Mac (.zip) et agent Windows (installateur .exe, avec désinstallateur).
 name: Apps
 
 on:
@@ -71,6 +72,32 @@ jobs:
         with:
           name: agent-mac
           path: dist/Relais-Distant-Agent-macOS.zip
+
+  agent-windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compiler l'agent
+        run: cargo build --release -p relais-host
+        working-directory: .
+      - name: Préparer dist/
+        run: |
+          mkdir dist -ErrorAction SilentlyContinue
+          copy target\release\relais-distant.exe dist\relais-distant.exe
+      - name: Installer Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Construire l'installateur
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" scripts\relais-distant-agent.iss'
+      - uses: softprops/action-gh-release@v2
+        if: github.ref_type == 'tag'
+        with:
+          files: dist/Relais-Distant-Agent-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-windows
+          path: dist/Relais-Distant-Agent-Setup.exe
 
   android:
     runs-on: ubuntu-latest

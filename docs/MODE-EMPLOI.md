@@ -39,7 +39,9 @@ C'est le Mac que tu veux pouvoir contrôler.
 6. Ouvre l'app **Relais Distant**, choisis **Connexion permanente**, puis **Utiliser mon identifiant**, puis **Créer un compte**.
 7. C'est tout : l'agent se connecte automatiquement au même compte. Dans son menu, tu lis « En ligne ».
 
-Pour que le Mac reste joignable, active **Lancer à l'ouverture de session** dans le menu de l'agent. L'agent empêche aussi la mise en veille du Mac pendant qu'il tourne (l'écran, lui, peut s'éteindre).
+Pour que le Mac reste joignable, **Lancer à l'ouverture de session** est activé par défaut quand l'agent est dans le dossier Applications (tu peux le désactiver dans son menu). Après le premier redémarrage, il est aussi relancé en cas de plantage. L'agent empêche la mise en veille automatique du Mac pendant qu'il tourne (l'écran, lui, peut s'éteindre, et se rallume à la connexion).
+
+**MacBook :** capot fermé, le Mac se met en veille et devient injoignable (sauf avec écran externe, clavier et alimentation branchés). Laisse-le ouvert et sur secteur.
 
 > Si une version publiée refuse de s'ouvrir (« développeur non identifié »), fais un clic droit sur l'app, puis **Ouvrir**.
 
@@ -103,6 +105,16 @@ Rien à installer sur son ordinateur.
 
 En partant, clique sur **Se déconnecter**, ou ferme simplement l'onglet. Pour couper l'accès à distance de tous les ordinateurs invités, ouvre ton compte, puis **Déconnecter les ordinateurs invités**.
 
+### Installer l'agent sur le PC Windows d'un ami *(bêta)*
+
+Pour pouvoir recontrôler le PC de ton ami plus tard, sans qu'il ait besoin de rouvrir le navigateur à chaque fois, tu peux y installer **Relais Distant Agent** avec son accord :
+
+1. Sur son PC, télécharge **Relais-Distant-Agent-Setup.exe** depuis les [versions publiées](https://github.com/ayzak2006/relais-distant/releases/latest).
+2. Lance-le : l'installation prend quelques secondes, sans redémarrage ni fenêtre superflue, et l'agent démarre tout de suite.
+3. Connecte-le à ton compte (icône dans la zone système, en bas à droite près de l'horloge), comme pour un Mac.
+
+Pour repartir sans rien laisser : **Panneau de configuration › Programmes › Désinstaller un programme**, ou **Paramètres › Applications**, choisis **Relais Distant Agent**, puis **Désinstaller**. Le désinstallateur arrête l'agent, retire le lancement automatique et propose d'effacer aussi le compte connecté : accepte si le PC n'est pas le tien.
+
 ## 6. Ton compte
 
 Touche la pastille ronde en haut à droite de l'app.
@@ -137,7 +149,10 @@ Ton mot de passe ne peut pas être affiché : il n'est enregistré nulle part en
 - Certains réseaux d'entreprise ou d'opérateur mobile bloquent les connexions directes. Essaie sur un autre réseau (Wi-Fi ou partage de connexion).
 
 **Le Mac est verrouillé ou en veille**
-- macOS empêche de taper le mot de passe de session à distance. Laisse le Mac allumé et déverrouillé, et active « Lancer à l'ouverture de session ».
+- macOS empêche de taper le mot de passe de session à distance. Laisse le Mac allumé et déverrouillé, et vérifie que « Lancer à l'ouverture de session » est coché. Après un redémarrage, il faut ouvrir ta session une fois : l'agent démarre à ce moment-là.
+
+**Sur un PC Windows, la souris ou le clavier ne répondent pas dans une fenêtre précise**
+- Windows interdit à un programme normal d'agir sur une fenêtre ouverte « en administrateur ». Si la fenêtre que tu contrôles a été ouverte avec « Exécuter en tant qu'administrateur », ferme-la et rouvre-la normalement, ou relance aussi l'agent en administrateur.
 
 ---
 
